@@ -66,5 +66,18 @@
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
+	<!-- DEVELOPMENT ONLY: Allows HTTP to ahmedlibrary.runasp.net because the hosted API
+	     does not currently support HTTPS. Remove and enforce HTTPS before production. -->
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSExceptionDomains</key>
+		<dict>
+			<key>ahmedlibrary.runasp.net</key>
+			<dict>
+				<key>NSExceptionAllowsArbitraryLoads</key>
+				<true/>
+			</dict>
+		</dict>
+	</dict>
 </dict>
 </plist>
