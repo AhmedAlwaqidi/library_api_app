@@ -1,8 +1,13 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.INTERNET"/>
+    <!-- DEVELOPMENT ONLY: android:usesCleartextTraffic="true" is required because
+         http://ahmedlibrary.runasp.net does not currently support HTTPS (TLS resets).
+         Remove cleartext traffic and enforce HTTPS before production release. -->
     <application
         android:label="library_api_app"
         android:name="${applicationName}"
-        android:icon="@mipmap/ic_launcher">
+        android:icon="@mipmap/ic_launcher"
+        android:usesCleartextTraffic="true">
         <activity
             android:name=".MainActivity"
             android:exported="true"
