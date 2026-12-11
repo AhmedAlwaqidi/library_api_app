@@ -6,8 +6,9 @@ import 'package:library_api_app/core/widgets/app_button.dart';
 import 'package:library_api_app/features/books/domain/entities/book.dart';
 import 'package:library_api_app/features/books/presentation/controllers/books_controller.dart';
 import 'package:library_api_app/features/books/presentation/widgets/delete_book_dialog.dart';
+import 'package:library_api_app/features/books/presentation/widgets/sync_status_badge.dart';
 
-/// Displays detailed metadata for a selected [Book] with refresh, edit, and delete actions.
+/// Displays detailed metadata for a selected [Book] with refresh, edit, and dual-delete actions.
 class BookDetailPage extends StatefulWidget {
   const BookDetailPage({super.key});
 
@@ -48,10 +49,13 @@ class _BookDetailPageState extends State<BookDetailPage> {
   Future<void> _editBook(Book book) async {
     _booksController.clearFormError();
     final updated = await Get.toNamed(AppRoutes.bookEdit, arguments: book);
-    if (updated == true && book.id != null) {
-      final local = _booksController.books.firstWhereOrNull(
-        (b) => b.id == book.id,
-      );
+    if (updated == true) {
+      final local = _booksController.books.firstWhereOrNull((b) {
+        if (book.localId != null && b.localId != null) {
+          return b.localId == book.localId;
+        }
+        return book.id != null && b.id == book.id;
+      });
       if (mounted && local != null) {
         setState(() => _book = local);
       }
@@ -59,11 +63,17 @@ class _BookDetailPageState extends State<BookDetailPage> {
   }
 
   Future<void> _deleteBook(Book book) async {
-    final confirmed = await showDeleteBookDialog(context, book);
-    if (!confirmed) return;
+    final action = await showDeleteBookDialog(context, book);
+    if (action == DeleteBookAction.cancel) return;
 
-    final deleted = await _booksController.deleteBook(book);
-    if (deleted && mounted) {
+    final bool removed;
+    if (action == DeleteBookAction.removeLocalOnly) {
+      removed = await _booksController.removeBookLocally(book);
+    } else {
+      removed = await _booksController.deleteBookPermanently(book);
+    }
+
+    if (removed && mounted) {
       Get.back();
     }
   }
@@ -124,13 +134,40 @@ class _BookDetailPageState extends State<BookDetailPage> {
                           ),
                           const SizedBox(width: 16),
                           Expanded(
-                            child: Text(
-                              book.title,
-                              style: theme.textTheme.headlineSmall,
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  book.title,
+                                  style: theme.textTheme.headlineSmall,
+                                ),
+                                const SizedBox(height: 6),
+                                SyncStatusBadge(status: book.syncStatus),
+                              ],
                             ),
                           ),
                         ],
                       ),
+                      if (book.lastSyncError != null &&
+                          book.lastSyncError!.isNotEmpty) ...[
+                        const SizedBox(height: 14),
+                        Container(
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            color: theme.colorScheme.error.withValues(
+                              alpha: 0.08,
+                            ),
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: Text(
+                            'Last sync note: ${book.lastSyncError}',
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              color: theme.colorScheme.error,
+                            ),
+                          ),
+                        ),
+                      ],
                       const SizedBox(height: 24),
                       _DetailRow(
                         icon: Icons.person_outline_rounded,
@@ -147,8 +184,16 @@ class _BookDetailPageState extends State<BookDetailPage> {
                         const Divider(height: 24),
                         _DetailRow(
                           icon: Icons.tag_rounded,
-                          label: 'Book ID',
+                          label: 'Server Book ID',
                           value: '${book.id}',
+                        ),
+                      ],
+                      if (book.localId != null) ...[
+                        const Divider(height: 24),
+                        _DetailRow(
+                          icon: Icons.storage_rounded,
+                          label: 'Local Record ID',
+                          value: book.localId!,
                         ),
                       ],
                       const SizedBox(height: 28),

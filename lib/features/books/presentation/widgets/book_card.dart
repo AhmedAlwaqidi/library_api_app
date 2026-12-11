@@ -1,8 +1,9 @@
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:library_api_app/features/books/domain/entities/book.dart';
+import 'package:library_api_app/features/books/presentation/widgets/sync_status_badge.dart';
 
-/// Card displaying a single [Book] item with edit and delete actions.
+/// Card displaying a single [Book] item with sync badge, edit, and delete actions.
 class BookCard extends StatelessWidget {
   const BookCard({
     super.key,
@@ -64,7 +65,9 @@ class BookCard extends StatelessWidget {
                     Wrap(
                       spacing: 8,
                       runSpacing: 6,
+                      crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
+                        SyncStatusBadge(status: book.syncStatus),
                         _MetaChip(
                           icon: Icons.calendar_today_outlined,
                           label: '${book.publicationYear}',
@@ -76,6 +79,19 @@ class BookCard extends StatelessWidget {
                           ),
                       ],
                     ),
+                    if (book.lastSyncError != null &&
+                        book.lastSyncError!.isNotEmpty) ...[
+                      const SizedBox(height: 6),
+                      Text(
+                        book.lastSyncError!,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          color: theme.colorScheme.error,
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               ),

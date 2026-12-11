@@ -10,6 +10,8 @@ import 'package:library_api_app/features/books/domain/entities/book.dart';
 import 'package:library_api_app/features/books/presentation/controllers/books_controller.dart';
 import 'package:library_api_app/features/books/presentation/widgets/book_card.dart';
 import 'package:library_api_app/features/books/presentation/widgets/delete_book_dialog.dart';
+import 'package:library_api_app/features/books/presentation/widgets/pending_queue_sheet.dart';
+import 'package:library_api_app/features/books/presentation/widgets/sync_stats_bar.dart';
 
 class BooksPage extends StatelessWidget {
   const BooksPage({super.key});
@@ -18,11 +20,17 @@ class BooksPage extends StatelessWidget {
   AuthController get _authController => Get.find<AuthController>();
 
   Future<void> _confirmLogout(BuildContext context) async {
+    final pendingCount = _booksController.syncStats.value.pendingTotal;
+    final message = pendingCount > 0
+        ? 'You have $pendingCount unsynchronized change(s). Signing out will '
+              'keep them safely on this device for when you sign back in.'
+        : 'Do you want to sign out of your account?';
+
     final shouldLogout = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: const Text('Sign Out'),
-        content: const Text('Do you want to sign out of your account?'),
+        content: Text(message),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(dialogContext).pop(false),
@@ -42,9 +50,12 @@ class BooksPage extends StatelessWidget {
   }
 
   Future<void> _handleDelete(BuildContext context, Book book) async {
-    final confirmed = await showDeleteBookDialog(context, book);
-    if (confirmed) {
-      await _booksController.deleteBook(book);
+    final action = await showDeleteBookDialog(context, book);
+    if (action == DeleteBookAction.cancel) return;
+    if (action == DeleteBookAction.removeLocalOnly) {
+      await _booksController.removeBookLocally(book);
+    } else {
+      await _booksController.deleteBookPermanently(book);
     }
   }
 
@@ -60,6 +71,14 @@ class BooksPage extends StatelessWidget {
 
   void _openDetail(Book book) {
     Get.toNamed(AppRoutes.bookDetail, arguments: book);
+  }
+
+  void _openPendingQueue(BuildContext context) {
+    showPendingQueueSheet(
+      context: context,
+      allLocalBooks: _booksController.allLocalBooks.toList(),
+      onSyncPressed: () => _booksController.syncNow(showFeedback: true),
+    );
   }
 
   @override
@@ -86,6 +105,21 @@ class BooksPage extends StatelessWidget {
           ],
         ),
         actions: [
+          Obx(
+            () => IconButton(
+              tooltip: 'Sync now',
+              onPressed: _booksController.isSyncing.value
+                  ? null
+                  : () => _booksController.syncNow(showFeedback: true),
+              icon: _booksController.isSyncing.value
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.sync_rounded),
+            ),
+          ),
           IconButton(
             tooltip: isDark ? 'Switch to light theme' : 'Switch to dark theme',
             icon: Icon(
@@ -121,49 +155,103 @@ class BooksPage extends StatelessWidget {
             );
           }
 
-          if (_booksController.books.isEmpty) {
-            return RefreshIndicator(
-              onRefresh: _booksController.refreshBooks,
-              child: ListView(
-                physics: const AlwaysScrollableScrollPhysics(),
-                children: [
-                  SizedBox(
-                    height: MediaQuery.of(context).size.height * 0.68,
-                    child: AppEmptyWidget(
-                      title: 'No Books Yet',
-                      subtitle:
-                          'Add your first book to start building your library.',
-                      actionLabel: 'Add Book',
-                      onAction: _openCreate,
-                    ),
-                  ),
-                ],
-              ),
-            );
-          }
-
+          final syncError = _booksController.syncErrorMessage.value;
           final filtered = _booksController.filteredBooks;
 
           return Column(
             children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-                child: ConstrainedBox(
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 960),
+                child: SyncStatsBar(
+                  stats: _booksController.syncStats.value,
+                  isSyncing: _booksController.isSyncing.value,
+                  onSyncPressed: () =>
+                      _booksController.syncNow(showFeedback: true),
+                  onViewPendingPressed: () => _openPendingQueue(context),
+                ),
+              ),
+              if (syncError != null && syncError.isNotEmpty)
+                ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 960),
-                  child: TextField(
-                    onChanged: (value) =>
-                        _booksController.searchQuery.value = value,
-                    decoration: const InputDecoration(
-                      hintText: 'Search by title, author, or year...',
-                      prefixIcon: Icon(Icons.search_rounded),
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+                    child: Material(
+                      color: theme.colorScheme.error.withValues(alpha: 0.1),
+                      borderRadius: BorderRadius.circular(12),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 8,
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(
+                              Icons.warning_amber_rounded,
+                              color: theme.colorScheme.error,
+                              size: 20,
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                syncError,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  color: theme.colorScheme.error,
+                                ),
+                              ),
+                            ),
+                            TextButton(
+                              onPressed: () =>
+                                  _booksController.syncNow(showFeedback: true),
+                              child: const Text('Retry'),
+                            ),
+                            IconButton(
+                              tooltip: 'Dismiss',
+                              icon: const Icon(Icons.close_rounded, size: 18),
+                              onPressed: _booksController.dismissSyncError,
+                            ),
+                          ],
+                        ),
+                      ),
                     ),
                   ),
                 ),
-              ),
+              if (_booksController.books.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 960),
+                    child: TextField(
+                      onChanged: (value) =>
+                          _booksController.searchQuery.value = value,
+                      decoration: const InputDecoration(
+                        hintText: 'Search by title, author, or year...',
+                        prefixIcon: Icon(Icons.search_rounded),
+                      ),
+                    ),
+                  ),
+                ),
               Expanded(
                 child: RefreshIndicator(
                   onRefresh: _booksController.refreshBooks,
-                  child: filtered.isEmpty
+                  child: _booksController.books.isEmpty
+                      ? ListView(
+                          physics: const AlwaysScrollableScrollPhysics(),
+                          children: [
+                            SizedBox(
+                              height: MediaQuery.of(context).size.height * 0.52,
+                              child: AppEmptyWidget(
+                                title: 'No Books Yet',
+                                subtitle: 'Add your first book to start building your library.',
+                                actionLabel: 'Add Book',
+                                onAction: _openCreate,
+                              ),
+                            ),
+                          ],
+                        )
+                      : filtered.isEmpty
                       ? ListView(
                           physics: const AlwaysScrollableScrollPhysics(),
                           children: const [
@@ -190,7 +278,7 @@ class BooksPage extends StatelessWidget {
                                 gridDelegate:
                                     const SliverGridDelegateWithMaxCrossAxisExtent(
                                       maxCrossAxisExtent: 460,
-                                      mainAxisExtent: 148,
+                                      mainAxisExtent: 176,
                                       crossAxisSpacing: 12,
                                       mainAxisSpacing: 12,
                                     ),

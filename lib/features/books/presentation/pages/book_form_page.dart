@@ -45,9 +45,10 @@ class BookFormPage extends StatelessWidget {
                             required int publicationYear,
                           }) async {
                             final bool success;
-                            if (isEdit && existingBook.id != null) {
+                            if (isEdit) {
                               success = await _booksController.updateBook(
-                                id: existingBook.id!,
+                                id: existingBook.id,
+                                localId: existingBook.localId,
                                 title: title,
                                 author: author,
                                 publicationYear: publicationYear,
